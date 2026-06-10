@@ -1,0 +1,120 @@
+
+x-app-env: &app-env
+    env_file:
+        - .env
+    environment:
+        DB_HOST: ${DB_HOST:-postgres}
+        REDIS_HOST: ${REDIS_HOST:-redis}
+        RABBITMQ_HOST: ${RABBITMQ_HOST:-rabbitmq}
+
+services:
+    app:
+        build:
+            context: .
+            dockerfile: docker/app/dev.Dockerfile
+        container_name: notify-service-app
+        ports:
+            - "8000:8000"
+        volumes:
+            -   ./:/var/www/html
+            - composer-cache:/home/app/.composer/cache
+        <<: *app-env
+        depends_on:
+            postgres: { condition: service_healthy }
+            rabbitmq: { condition: service_healthy }
+            redis: { condition: service_healthy }
+
+    outbox-relay:
+        build:
+            context: .
+            dockerfile: docker/app/dev.Dockerfile
+        container_name: notify-service-outbox-relay
+        volumes:
+            - ./:/var/www/html
+        <<: *app-env
+        depends_on:
+            app: { condition: service_started }
+        command: php artisan outbox:relay
+
+    consumer-transactional:
+        build:
+            context: .
+            dockerfile: docker/app/dev.Dockerfile
+        volumes:
+            - ./:/var/www/html
+        <<: *app-env
+        depends_on:
+            app: {
+                condition: service_started
+            }
+        command: php artisan consume:transactional
+        restart: unless-stopped
+
+    consumer-marketing:
+        build:
+            context: .
+            dockerfile: docker/app/dev.Dockerfile
+        container_name: notify-service-consumer-marketing
+        volumes:
+            - ./:/var/www/html
+        <<: *app-env
+        depends_on:
+            app: {
+                condition: service_started
+            }
+        command: php artisan consume:marketing
+
+    postgres:
+        image: postgres:18-alpine
+        container_name: notify-service-postgres
+        environment:
+            POSTGRES_DB: "${DB_DATABASE:-postgres}"
+            POSTGRES_USER: ${DB_USERNAME}
+            POSTGRES_PASSWORD: ${DB_PASSWORD}
+        ports:
+            - "${DB_PORT}:5432"
+        volumes:
+            - postgres-data:/var/lib/postgresql/data
+        healthcheck:
+            test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d ${DB_DATABASE}"]
+            interval: 5s
+            timeout: 3s
+            retries: 5
+
+    rabbitmq:
+        build:
+            context: .
+            dockerfile: docker/rabbitmq/Dockerfile
+        container_name: notify-service-rabbitmq
+        environment:
+            RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+            RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+        ports:
+            - "${RABBITMQ_PORT}:5672"
+            - "15672:15672"
+        volumes:
+            - rabbitmq-data:/var/lib/rabbitmq
+        healthcheck:
+            test: ["CMD", "rabbitmq-diagnostics", "ping"]
+            interval: 10s
+            timeout: 5s
+            retries: 5
+
+    redis:
+        image: redis:8.8-alpine3.23
+        container_name: notify-service-redis
+        ports:
+            - "${REDIS_PORT}:6379"
+        volumes:
+            - redis-data:/data
+        healthcheck:
+            test: ["CMD", "redis-cli", "ping"]
+            interval: 5s
+            timeout: 3s
+            retries: 5
+
+volumes:
+    postgres-data:
+    rabbitmq-data:
+    redis-data:
+    composer-cache:
