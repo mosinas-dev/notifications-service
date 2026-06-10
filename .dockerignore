@@ -1,0 +1,29 @@
+# .dockerignore
+.git
+.gitignore
+.env
+.env.example
+
+# Dependencies
+/vendor
+/node_modules
+
+# IDE
+/.idea
+/.vscode
+
+# Tests
+/tests
+/.phpunit.cache
+/.phpunit.result.cache
+
+# Storage
+/storage/logs/*
+/storage/framework/cache/*
+/storage/framework/sessions/*
+/storage/framework/views/*
+
+# CI / docs
+/.github
+*.md
+!README.md
