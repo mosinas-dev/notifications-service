@@ -4,7 +4,7 @@ npm-debug.log
 yarn-error.log
 app/storage/
 public/storage
-
+.idea
 storage/*.key
 storage/logs/*.log
 storage/framework/cache/*
