@@ -15,7 +15,7 @@ return new class extends Migration
             $table->uuid()->primary();
             $table->uuid('aggregate_uuid');
             $table->jsonb('payload');
-            $table->string('target_queue');
+            $table->string('routing_key');
             $table->timestampTz('created_at')->useCurrent();
             $table->timestampTz('published_at')->nullable();
         });

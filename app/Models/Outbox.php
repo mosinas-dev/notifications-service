@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property string $uuid
  * @property string $aggregate_uuid
  * @property array<string, mixed> $payload
- * @property string $target_queue
+ * @property string $routing_key
  * @property \Illuminate\Support\Carbon $created_at
  * @property \Illuminate\Support\Carbon|null $published_at
  */
@@ -35,7 +35,7 @@ final class Outbox extends Model
     protected $fillable = [
         'aggregate_uuid',
         'payload',
-        'target_queue',
+        'routing_key',
         'published_at',
     ];
 
