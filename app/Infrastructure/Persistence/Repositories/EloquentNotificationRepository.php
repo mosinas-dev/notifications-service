@@ -1,0 +1,121 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Infrastructure\Persistence\Repositories;
+
+use App\Domain\Notification\NotificationRepository;
+use App\Domain\Notification\NotificationStatus;
+use App\Domain\Notification\StateMachine;
+use App\Models\AuditLog;
+use App\Models\Notification;
+use DateTimeInterface;
+use Illuminate\Support\Facades\DB;
+
+final class EloquentNotificationRepository implements NotificationRepository
+{
+    private const array INSERT_COLUMNS = [
+        'uuid',
+        'batch_uuid',
+        'idempotency_key',
+        'recipient_uuid',
+        'channel',
+        'priority',
+        'message',
+        'status',
+        'attempts',
+        'created_at',
+        'updated_at',
+    ];
+
+    public function __construct(
+        private readonly StateMachine $stateMachine,
+    ) {}
+
+    /**
+     * @param array $rows
+     *
+     * @return array|string[]
+     */
+    public function insertIgnoringDuplicates(array $rows): array
+    {
+        if ($rows === []) {
+            return [];
+        }
+
+        $now = now();
+        $placeholders = [];
+        $bindings = [];
+
+        foreach ($rows as $row) {
+            $row += ['attempts' => 0, 'created_at' => $now, 'updated_at' => $now];
+
+            $cells = [];
+            foreach (self::INSERT_COLUMNS as $column) {
+                $value = $row[$column];
+                $cells[] = '?';
+                $bindings[] = $value instanceof DateTimeInterface
+                    ? $value->format('Y-m-d H:i:sP')
+                    : $value;
+            }
+            $placeholders[] = '('.implode(', ', $cells).')';
+        }
+
+        $sql = sprintf(
+            'INSERT INTO notifications (%s) VALUES %s '
+            .'ON CONFLICT (idempotency_key, recipient_uuid, channel) DO NOTHING RETURNING uuid',
+            implode(', ', self::INSERT_COLUMNS),
+            implode(', ', $placeholders),
+        );
+
+        $inserted = DB::select($sql, $bindings);
+
+        return array_map(static fn (object $r): string => $r->uuid, $inserted);
+    }
+
+    /**
+     * @param string $uuid
+     *
+     * @return \App\Models\Notification|null
+     */
+    public function findByUuid(string $uuid): ?Notification
+    {
+        return Notification::query()->find($uuid);
+    }
+
+    /**
+     * @param string $externalId
+     *
+     * @return \App\Models\Notification|null
+     */
+    public function findByExternalId(string $externalId): ?Notification
+    {
+        return Notification::query()->where('external_id', $externalId)->first();
+    }
+
+    /**
+     * @param \App\Models\Notification                    $notification
+     * @param \App\Domain\Notification\NotificationStatus $to
+     * @param array                                       $metadata
+     *
+     * @return void
+     * @throws \Throwable
+     */
+    public function applyTransition(Notification $notification, NotificationStatus $to, array $metadata = []): void
+    {
+        $from = $notification->status;
+        $this->stateMachine->assertCanTransition($from, $to);
+
+        DB::transaction(function () use ($notification, $from, $to, $metadata): void {
+            $notification->status = $to;
+            $notification->save();
+
+            AuditLog::query()->create([
+                'notification_uuid' => $notification->uuid,
+                'from_status' => $from,
+                'to_status' => $to,
+                'metadata' => $metadata === [] ? null : $metadata,
+            ]);
+        });
+    }
+}
