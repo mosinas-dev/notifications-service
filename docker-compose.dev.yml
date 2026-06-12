@@ -33,7 +33,7 @@ services:
         <<: *app-env
         depends_on:
             app: { condition: service_started }
-        command: php artisan outbox:relay
+        command: sh -c "php artisan rabbitmq:declare && php artisan outbox:relay"
 
     consumer-transactional:
         build:
@@ -47,7 +47,7 @@ services:
             app: {
                 condition: service_started
             }
-        command: php artisan consume:transactional
+        command: sh -c "php artisan rabbitmq:declare && php artisan consume:transactional"
 
     consumer-marketing:
         build:
@@ -61,7 +61,7 @@ services:
             app: {
                 condition: service_started
             }
-        command: php artisan consume:marketing
+        command: sh -c "php artisan rabbitmq:declare && php artisan consume:marketing"
 
     postgres:
         image: postgres:18-alpine
