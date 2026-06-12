@@ -7,16 +7,26 @@ namespace App\Application\Actions\SendBulkNotification;
 /**
  * Выходной DTO массовой рассылки.
  */
-final class BulkNotificationResult
+final readonly class BulkNotificationResult
 {
     /**
      * @param string $batchId
      * @param int    $acceptedCount
      */
     public function __construct(
-        public readonly string $batchId,
-        public readonly int $acceptedCount,
+        public string $batchId,
+        public int $acceptedCount,
     ) {}
+
+    /**
+     * @param  array<string, mixed>  $data
+     *
+     * @return self
+     */
+    public static function fromArray(array $data): self
+    {
+        return new self((string) $data['batch_id'], (int) $data['accepted_count']);
+    }
 
     /**
      * @return array<string, mixed>
