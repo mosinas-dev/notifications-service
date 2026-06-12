@@ -6,12 +6,13 @@ namespace App\Infrastructure\Providers;
 
 use App\Domain\Notification\Channel;
 use App\Domain\Provider\Provider;
+use App\Domain\Provider\ProviderRegistry;
 use InvalidArgumentException;
 
 /**
- * Резолвит провайдера доставки по канал
+ * Резолвит провайдера доставки по каналу (реализация порта ProviderRegistry).
  */
-final readonly class ProviderFactory
+final readonly class ProviderFactory implements ProviderRegistry
 {
     /**
      * @param  array<string, Provider>  $providers

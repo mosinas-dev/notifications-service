@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Domain\Provider\ProviderRegistry;
 use App\Infrastructure\Providers\MockProviderSettings;
 use App\Infrastructure\Providers\ProviderFactory;
 use Illuminate\Support\ServiceProvider;
@@ -23,14 +24,13 @@ final class DeliveryServiceProvider extends ServiceProvider
             );
         });
 
-        $this->app->singleton(ProviderFactory::class, function (): ProviderFactory {
+        $this->app->singleton(ProviderRegistry::class, function (): ProviderFactory {
             /** @var array<string, class-string> $channels */
             $channels = config('providers.channels');
 
-            $map = [];
-            foreach ($channels as $channelValue => $class) {
-                $map[$channelValue] = $this->app->make($class);
-            }
+            $map = array_map(function ($class) {
+                return $this->app->make($class);
+            }, $channels);
 
             return new ProviderFactory($map);
         });
