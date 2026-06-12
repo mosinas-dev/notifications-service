@@ -30,6 +30,16 @@ interface NotificationRepository
     public function findByExternalId(string $externalId): ?Notification;
 
     /**
+     * @param string                                           $recipientUuid
+     * @param \App\Domain\Notification\NotificationStatus|null $status
+     * @param int                                              $limit
+     * @param string|null                                      $beforeUuid
+     *
+     * @return list<Notification>
+     */
+    public function recipientNotifications(string $recipientUuid, ?NotificationStatus $status, int $limit, ?string $beforeUuid): array;
+
+    /**
      * @param \App\Models\Notification                    $notification
      * @param \App\Domain\Notification\NotificationStatus $to
      * @param  array<string, mixed>                       $metadata

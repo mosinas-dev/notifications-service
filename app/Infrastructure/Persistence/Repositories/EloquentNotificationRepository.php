@@ -93,6 +93,23 @@ final class EloquentNotificationRepository implements NotificationRepository
         return Notification::query()->where('external_id', $externalId)->first();
     }
 
+    public function recipientNotifications(
+        string $recipientUuid,
+        ?NotificationStatus $status,
+        int $limit,
+        ?string $beforeUuid,
+    ): array {
+        return Notification::query()
+            ->where('recipient_uuid', $recipientUuid)
+            ->when($status, fn ($q) => $q->where('status', $status->value))
+            ->when($beforeUuid, fn ($q) => $q->where('uuid', '<', $beforeUuid))
+            ->orderByDesc('uuid')
+            ->limit($limit)
+            ->with('auditLogs')
+            ->get()
+            ->all();
+    }
+
     /**
      * @param \App\Models\Notification                    $notification
      * @param \App\Domain\Notification\NotificationStatus $to
