@@ -11,6 +11,10 @@ use Illuminate\Support\Str;
 
 final class EloquentOutboxRepository implements OutboxRepository
 {
+    private const int INSERT_CHUNK = 1000;
+
+    private const int LEASE_SECONDS = 60;
+
     public function insertBatch(array $rows): void
     {
         if ($rows === []) {
@@ -28,18 +32,35 @@ final class EloquentOutboxRepository implements OutboxRepository
             return $row;
         }, $rows);
 
-        Outbox::query()->insert($rows);
+        foreach (array_chunk($rows, self::INSERT_CHUNK) as $chunk) {
+            Outbox::query()->insert($chunk);
+        }
     }
 
-    public function lockUnpublished(int $limit): array
+    public function claimUnpublished(int $limit): array
     {
-        return Outbox::query()
-            ->whereNull('published_at')
-            ->orderBy('uuid')
-            ->limit($limit)
-            ->lock('for update skip locked')
-            ->get()
-            ->all();
+        return DB::transaction(function () use ($limit): array {
+            $entries = Outbox::query()
+                ->whereNull('published_at')
+                ->where(function ($query): void {
+                    $query->whereNull('claimed_at')
+                        ->orWhere('claimed_at', '<', now()->subSeconds(self::LEASE_SECONDS));
+                })
+                ->orderBy('uuid')
+                ->limit($limit)
+                ->lock('for update skip locked')
+                ->get();
+
+            if ($entries->isEmpty()) {
+                return [];
+            }
+
+            Outbox::query()
+                ->whereIn('uuid', $entries->pluck('uuid')->all())
+                ->update(['claimed_at' => now()]);
+
+            return $entries->all();
+        });
     }
 
     public function markPublished(array $uuids): void

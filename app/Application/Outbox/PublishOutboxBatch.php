@@ -6,20 +6,24 @@ namespace App\Application\Outbox;
 
 use App\Domain\Messaging\MessagePublisher;
 use App\Domain\Outbox\OutboxRepository;
-use App\Domain\Support\TransactionManager;
 
 /**
- * Одна итерация outbox-relay: под транзакцией забрать неопубликованные записи
- * (FOR UPDATE SKIP LOCKED), опубликовать каждую в брокер, пометить published.
+ * Одна итерация outbox-relay.
  *
- * At-least-once: если publish бросит посреди батча — транзакция откатится,
- * markPublished не выполнится, записи переотправятся в следующей итерации.
- * Дубль на стороне брокера безопасен — consumer идемпотентен.
+ *   1. claim — забрать неопубликованные записи (FOR UPDATE SKIP LOCKED +
+ *      пометка claimed_at) в КОРОТКОЙ транзакции внутри репозитория;
+ *   2. publish — опубликовать каждую в брокер ВНЕ транзакции, не держа лок
+ *      строки на время сетевого round-trip;
+ *   3. markPublished — проставить published_at опубликованным.
+ *
+ * At-least-once: если publish упадёт посреди батча, в markPublished попадут
+ * только реально отправленные; остальные останутся published_at IS NULL и будут
+ * перезабраны следующей итерацией по истечении lease. Дубль на стороне брокера
+ * безопасен — consumer идемпотентен (claim строки под FOR UPDATE).
  */
 final readonly class PublishOutboxBatch
 {
     public function __construct(
-        private TransactionManager $tx,
         private OutboxRepository $outbox,
         private MessagePublisher $publisher,
     ) {}
@@ -31,22 +35,25 @@ final readonly class PublishOutboxBatch
      */
     public function execute(int $batchSize): int
     {
-        return $this->tx->run(function () use ($batchSize): int {
-            $entries = $this->outbox->lockUnpublished($batchSize);
+        $entries = $this->outbox->claimUnpublished($batchSize);
 
-            if ($entries === []) {
-                return 0;
-            }
+        if ($entries === []) {
+            return 0;
+        }
 
-            $publishedUuids = [];
+        $publishedUuids = [];
+
+        try {
             foreach ($entries as $entry) {
                 $this->publisher->publish($entry->routing_key, $entry->payload);
                 $publishedUuids[] = $entry->uuid;
             }
-
+        } finally {
+            // помечаем всё, что успели опубликовать, даже если дальше бросило —
+            // непомеченные перезаберёт следующая итерация по истечении lease
             $this->outbox->markPublished($publishedUuids);
+        }
 
-            return count($publishedUuids);
-        });
+        return count($publishedUuids);
     }
 }

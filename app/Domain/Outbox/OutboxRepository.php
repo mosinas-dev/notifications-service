@@ -20,7 +20,7 @@ interface OutboxRepository
      *
      * @return list<Outbox>
      */
-    public function lockUnpublished(int $limit): array;
+    public function claimUnpublished(int $limit): array;
 
     /**
      * @param  list<string> $uuids

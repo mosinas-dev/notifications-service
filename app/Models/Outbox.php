@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property string $routing_key
  * @property \Illuminate\Support\Carbon $created_at
  * @property \Illuminate\Support\Carbon|null $published_at
+ * @property \Illuminate\Support\Carbon|null $claimed_at
  */
 final class Outbox extends Model
 {
@@ -37,6 +38,7 @@ final class Outbox extends Model
         'payload',
         'routing_key',
         'published_at',
+        'claimed_at',
     ];
 
     protected function casts(): array
@@ -45,6 +47,7 @@ final class Outbox extends Model
             'payload' => 'array',
             'created_at' => 'datetime',
             'published_at' => 'datetime',
+            'claimed_at' => 'datetime',
         ];
     }
 }
