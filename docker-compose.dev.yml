@@ -22,6 +22,22 @@ services:
             postgres: { condition: service_healthy }
             rabbitmq: { condition: service_healthy }
             redis: { condition: service_healthy }
+            migrate: { condition: service_completed_successfully }
+        # Генерируем OpenAPI-схему при старте (первый запуск и рестарты), затем поднимаем сервер.
+        command: sh -c "php artisan l5-swagger:generate && php -S 0.0.0.0:8000 -t public"
+
+    migrate:
+        build:
+            context: .
+            dockerfile: docker/app/dev.Dockerfile
+        container_name: notify-service-migrate
+        volumes:
+            - ./:/var/www/html
+        <<: *app-env
+        depends_on:
+            postgres: { condition: service_healthy }
+        command: sh -c "php artisan migrate --force"
+        restart: "no"
 
     outbox-relay:
         build:
@@ -32,7 +48,8 @@ services:
             - ./:/var/www/html
         <<: *app-env
         depends_on:
-            app: { condition: service_started }
+            migrate: { condition: service_completed_successfully }
+            rabbitmq: { condition: service_healthy }
         command: sh -c "php artisan rabbitmq:declare && php artisan outbox:relay"
 
     consumer-transactional:
@@ -44,9 +61,8 @@ services:
             - ./:/var/www/html
         <<: *app-env
         depends_on:
-            app: {
-                condition: service_started
-            }
+            migrate: { condition: service_completed_successfully }
+            rabbitmq: { condition: service_healthy }
         command: sh -c "php artisan rabbitmq:declare && php artisan consume:transactional"
 
     consumer-marketing:
@@ -58,9 +74,8 @@ services:
             - ./:/var/www/html
         <<: *app-env
         depends_on:
-            app: {
-                condition: service_started
-            }
+            migrate: { condition: service_completed_successfully }
+            rabbitmq: { condition: service_healthy }
         command: sh -c "php artisan rabbitmq:declare && php artisan consume:marketing"
 
     postgres:
