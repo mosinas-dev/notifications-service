@@ -13,6 +13,8 @@ use App\Domain\Notification\Channel;
 use App\Domain\Notification\NotificationRepository;
 use App\Domain\Notification\Priority;
 use App\Domain\Outbox\OutboxRepository;
+use App\Domain\RateLimiting\RateLimiter;
+use App\Domain\RateLimiting\RecipientRateLimit;
 use App\Domain\Support\TransactionManager;
 
 function bulkDto(array $recipients = ['r1', 'r2'], string $key = 'k1'): BulkNotificationDto
@@ -28,6 +30,19 @@ function passthroughTx(): TransactionManager
     return $tx;
 }
 
+function allowAllLimiter(): RateLimiter
+{
+    $limiter = Mockery::mock(RateLimiter::class);
+    $limiter->shouldReceive('allow')->andReturn(true);
+
+    return $limiter;
+}
+
+function recipientLimit(): RecipientRateLimit
+{
+    return new RecipientRateLimit(maxPerWindow: 5, windowSeconds: 3600);
+}
+
 it('inserts notifications and outbox on a fresh request', function (): void {
     $store = Mockery::mock(IdempotencyStore::class);
     $store->shouldReceive('reserve')->once()->andReturn(IdempotencyState::Fresh);
@@ -41,7 +56,7 @@ it('inserts notifications and outbox on a fresh request', function (): void {
     $outbox->shouldReceive('insertBatch')->once()
         ->with(Mockery::on(fn (array $rows): bool => count($rows) === 2));
 
-    $action = new SendBulkNotificationAction($store, $repo, $outbox, passthroughTx());
+    $action = new SendBulkNotificationAction($store, $repo, $outbox, passthroughTx(), allowAllLimiter(), recipientLimit());
     $result = $action->execute(bulkDto());
 
     expect($result)->toBeInstanceOf(BulkNotificationResult::class)
@@ -55,7 +70,7 @@ it('throws on idempotency conflict and writes nothing', function (): void {
     $repo = Mockery::mock(NotificationRepository::class);
     $repo->shouldNotReceive('insertIgnoringDuplicates');
 
-    $action = new SendBulkNotificationAction($store, $repo, Mockery::mock(OutboxRepository::class), passthroughTx());
+    $action = new SendBulkNotificationAction($store, $repo, Mockery::mock(OutboxRepository::class), passthroughTx(), allowAllLimiter(), recipientLimit());
     $action->execute(bulkDto());
 })->throws(IdempotencyConflict::class);
 
@@ -67,7 +82,7 @@ it('returns the cached result on a duplicate', function (): void {
     $repo = Mockery::mock(NotificationRepository::class);
     $repo->shouldNotReceive('insertIgnoringDuplicates');
 
-    $action = new SendBulkNotificationAction($store, $repo, Mockery::mock(OutboxRepository::class), passthroughTx());
+    $action = new SendBulkNotificationAction($store, $repo, Mockery::mock(OutboxRepository::class), passthroughTx(), allowAllLimiter(), recipientLimit());
     $result = $action->execute(bulkDto());
 
     expect($result->batchId)->toBe('b-1')->and($result->acceptedCount)->toBe(3);
@@ -84,6 +99,8 @@ it('returns the cached result once it appears on retry', function (): void {
         Mockery::mock(NotificationRepository::class),
         Mockery::mock(OutboxRepository::class),
         passthroughTx(),
+        allowAllLimiter(),
+        recipientLimit(),
     );
     $result = $action->execute(bulkDto());
 
@@ -100,6 +117,8 @@ it('throws in-progress when a duplicate cache never appears', function (): void 
         Mockery::mock(NotificationRepository::class),
         Mockery::mock(OutboxRepository::class),
         passthroughTx(),
+        allowAllLimiter(),
+        recipientLimit(),
     );
     $action->execute(bulkDto());
 })->throws(IdempotencyInProgress::class);
@@ -120,7 +139,7 @@ it('dedups recipients within the request', function (): void {
     $outbox = Mockery::mock(OutboxRepository::class);
     $outbox->shouldReceive('insertBatch');
 
-    $action = new SendBulkNotificationAction($store, $repo, $outbox, passthroughTx());
+    $action = new SendBulkNotificationAction($store, $repo, $outbox, passthroughTx(), allowAllLimiter(), recipientLimit());
     $result = $action->execute(bulkDto(['r1', 'r1', 'r2']));
 
     expect($result->acceptedCount)->toBe(2);
@@ -140,7 +159,34 @@ it('creates outbox rows only for actually inserted notifications', function (): 
     $outbox->shouldReceive('insertBatch')->once()
         ->with(Mockery::on(fn (array $rows): bool => count($rows) === 1));
 
-    $action = new SendBulkNotificationAction($store, $repo, $outbox, passthroughTx());
+    $action = new SendBulkNotificationAction($store, $repo, $outbox, passthroughTx(), allowAllLimiter(), recipientLimit());
+    $result = $action->execute(bulkDto(['r1', 'r2']));
+
+    expect($result->acceptedCount)->toBe(1);
+});
+
+it('skips recipients that exceed the per-recipient limit', function (): void {
+    $store = Mockery::mock(IdempotencyStore::class);
+    $store->shouldReceive('reserve')->andReturn(IdempotencyState::Fresh);
+    $store->shouldReceive('remember');
+
+    // лимитер пропускает r1 и отклоняет r2
+    $limiter = Mockery::mock(RateLimiter::class);
+    $limiter->shouldReceive('allow')->andReturnUsing(fn (string $key): bool => str_contains($key, 'r1'));
+
+    $repo = Mockery::mock(NotificationRepository::class);
+    $repo->shouldReceive('insertIgnoringDuplicates')->once()
+        ->andReturnUsing(function (array $rows): array {
+            expect($rows)->toHaveCount(1)
+                ->and($rows[0]['recipient_uuid'])->toBe('r1');
+
+            return array_column($rows, 'uuid');
+        });
+
+    $outbox = Mockery::mock(OutboxRepository::class);
+    $outbox->shouldReceive('insertBatch')->once();
+
+    $action = new SendBulkNotificationAction($store, $repo, $outbox, passthroughTx(), $limiter, recipientLimit());
     $result = $action->execute(bulkDto(['r1', 'r2']));
 
     expect($result->acceptedCount)->toBe(1);
