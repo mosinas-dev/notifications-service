@@ -26,50 +26,50 @@ function notificationWithStatus(NotificationStatus $status): Notification
 
 it('is a no-op when no notification matches external_id', function (): void {
     $repo = Mockery::mock(NotificationRepository::class);
-    $repo->shouldReceive('findByExternalId')->once()->andReturn(null);
+    $repo->shouldReceive('lockForUpdateByExternalId')->once()->andReturn(null);
     $repo->shouldNotReceive('applyTransition');
 
-    (new HandleProviderCallbackAction($repo))->execute(new ProviderCallbackDto('ext_1', 'delivered'));
+    (new HandleProviderCallbackAction($repo, passthroughTx()))->execute(new ProviderCallbackDto('ext_1', 'delivered'));
 });
 
 it('moves sent to delivered', function (): void {
     $repo = Mockery::mock(NotificationRepository::class);
-    $repo->shouldReceive('findByExternalId')->andReturn(notificationWithStatus(NotificationStatus::Sent));
+    $repo->shouldReceive('lockForUpdateByExternalId')->andReturn(notificationWithStatus(NotificationStatus::Sent));
     $repo->shouldReceive('applyTransition')->once()
         ->with(Mockery::type(Notification::class), NotificationStatus::Delivered, Mockery::any());
 
-    (new HandleProviderCallbackAction($repo))->execute(new ProviderCallbackDto('ext_1', 'delivered'));
+    (new HandleProviderCallbackAction($repo, passthroughTx()))->execute(new ProviderCallbackDto('ext_1', 'delivered'));
 });
 
 it('moves sent to failed on a negative status', function (): void {
     $repo = Mockery::mock(NotificationRepository::class);
-    $repo->shouldReceive('findByExternalId')->andReturn(notificationWithStatus(NotificationStatus::Sent));
+    $repo->shouldReceive('lockForUpdateByExternalId')->andReturn(notificationWithStatus(NotificationStatus::Sent));
     $repo->shouldReceive('applyTransition')->once()
         ->with(Mockery::type(Notification::class), NotificationStatus::Failed, Mockery::any());
 
-    (new HandleProviderCallbackAction($repo))->execute(new ProviderCallbackDto('ext_1', 'rejected'));
+    (new HandleProviderCallbackAction($repo, passthroughTx()))->execute(new ProviderCallbackDto('ext_1', 'rejected'));
 });
 
 it('is idempotent when already delivered', function (): void {
     $repo = Mockery::mock(NotificationRepository::class);
-    $repo->shouldReceive('findByExternalId')->once()->andReturn(notificationWithStatus(NotificationStatus::Delivered));
+    $repo->shouldReceive('lockForUpdateByExternalId')->once()->andReturn(notificationWithStatus(NotificationStatus::Delivered));
     $repo->shouldNotReceive('applyTransition');
 
-    (new HandleProviderCallbackAction($repo))->execute(new ProviderCallbackDto('ext_1', 'delivered'));
+    (new HandleProviderCallbackAction($repo, passthroughTx()))->execute(new ProviderCallbackDto('ext_1', 'delivered'));
 });
 
 it('ignores an early webhook while the notification is still queued', function (): void {
     $repo = Mockery::mock(NotificationRepository::class);
-    $repo->shouldReceive('findByExternalId')->once()->andReturn(notificationWithStatus(NotificationStatus::Queued));
+    $repo->shouldReceive('lockForUpdateByExternalId')->once()->andReturn(notificationWithStatus(NotificationStatus::Queued));
     $repo->shouldNotReceive('applyTransition');
 
-    (new HandleProviderCallbackAction($repo))->execute(new ProviderCallbackDto('ext_1', 'delivered'));
+    (new HandleProviderCallbackAction($repo, passthroughTx()))->execute(new ProviderCallbackDto('ext_1', 'delivered'));
 });
 
 it('ignores an unknown provider status', function (): void {
     $repo = Mockery::mock(NotificationRepository::class);
-    $repo->shouldReceive('findByExternalId')->once()->andReturn(notificationWithStatus(NotificationStatus::Sent));
+    $repo->shouldReceive('lockForUpdateByExternalId')->once()->andReturn(notificationWithStatus(NotificationStatus::Sent));
     $repo->shouldNotReceive('applyTransition');
 
-    (new HandleProviderCallbackAction($repo))->execute(new ProviderCallbackDto('ext_1', 'something-weird'));
+    (new HandleProviderCallbackAction($repo, passthroughTx()))->execute(new ProviderCallbackDto('ext_1', 'something-weird'));
 });

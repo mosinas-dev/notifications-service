@@ -23,11 +23,25 @@ interface NotificationRepository
     public function findByUuid(string $uuid): ?Notification;
 
     /**
+     * @param string $uuid
+     *
+     * @return \App\Models\Notification|null
+     */
+    public function lockForUpdate(string $uuid): ?Notification;
+
+    /**
      * @param string $externalId
      *
      * @return \App\Models\Notification|null
      */
     public function findByExternalId(string $externalId): ?Notification;
+
+    /**
+     * @param string $externalId
+     *
+     * @return \App\Models\Notification|null
+     */
+    public function lockForUpdateByExternalId(string $externalId): ?Notification;
 
     /**
      * @param string                                           $recipientUuid

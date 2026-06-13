@@ -6,6 +6,7 @@ namespace App\Application\Actions\HandleProviderCallback;
 
 use App\Domain\Notification\NotificationRepository;
 use App\Domain\Notification\NotificationStatus;
+use App\Domain\Support\TransactionManager;
 
 /**
  * Обработка вебхука провайдера
@@ -19,27 +20,30 @@ final readonly class HandleProviderCallbackAction
 {
     public function __construct(
         private NotificationRepository $notifications,
+        private TransactionManager $tx,
     ) {}
 
     public function execute(ProviderCallbackDto $dto): void
     {
-        $notification = $this->notifications->findByExternalId($dto->externalId);
+        $this->tx->run(function () use ($dto): void {
+            $notification = $this->notifications->lockForUpdateByExternalId($dto->externalId);
 
-        if ($notification === null || $notification->status !== NotificationStatus::Sent) {
-            return;
-        }
+            if ($notification === null || $notification->status !== NotificationStatus::Sent) {
+                return;
+            }
 
-        $target = $this->mapStatus($dto->status);
+            $target = $this->mapStatus($dto->status);
 
-        if ($target === null) {
-            return;
-        }
+            if ($target === null) {
+                return;
+            }
 
-        $this->notifications->applyTransition($notification, $target, [
-            'source' => 'webhook',
-            'provider_status' => $dto->status,
-            'occurred_at' => $dto->occurredAt,
-        ]);
+            $this->notifications->applyTransition($notification, $target, [
+                'source' => 'webhook',
+                'provider_status' => $dto->status,
+                'occurred_at' => $dto->occurredAt,
+            ]);
+        });
     }
 
     private function mapStatus(string $providerStatus): ?NotificationStatus

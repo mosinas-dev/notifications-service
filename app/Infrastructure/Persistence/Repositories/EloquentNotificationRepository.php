@@ -28,6 +28,8 @@ final class EloquentNotificationRepository implements NotificationRepository
         'updated_at',
     ];
 
+    private const int INSERT_CHUNK = 1000;
+
     public function __construct(
         private readonly StateMachine $stateMachine,
     ) {}
@@ -43,6 +45,23 @@ final class EloquentNotificationRepository implements NotificationRepository
             return [];
         }
 
+        $insertedUuids = [];
+        foreach (array_chunk($rows, self::INSERT_CHUNK) as $chunk) {
+            foreach ($this->insertChunk($chunk) as $uuid) {
+                $insertedUuids[] = $uuid;
+            }
+        }
+
+        return $insertedUuids;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $rows
+     *
+     * @return list<string>
+     */
+    private function insertChunk(array $rows): array
+    {
         $now = now();
         $placeholders = [];
         $bindings = [];
@@ -84,6 +103,16 @@ final class EloquentNotificationRepository implements NotificationRepository
     }
 
     /**
+     * @param string $uuid
+     *
+     * @return \App\Models\Notification|null
+     */
+    public function lockForUpdate(string $uuid): ?Notification
+    {
+        return Notification::query()->whereKey($uuid)->lockForUpdate()->first();
+    }
+
+    /**
      * @param string $externalId
      *
      * @return \App\Models\Notification|null
@@ -91,6 +120,16 @@ final class EloquentNotificationRepository implements NotificationRepository
     public function findByExternalId(string $externalId): ?Notification
     {
         return Notification::query()->where('external_id', $externalId)->first();
+    }
+
+    /**
+     * @param string $externalId
+     *
+     * @return \App\Models\Notification|null
+     */
+    public function lockForUpdateByExternalId(string $externalId): ?Notification
+    {
+        return Notification::query()->where('external_id', $externalId)->lockForUpdate()->first();
     }
 
     public function recipientNotifications(
