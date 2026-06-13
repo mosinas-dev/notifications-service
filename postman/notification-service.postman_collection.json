@@ -1,0 +1,152 @@
+{
+  "info": {
+    "name": "Notification Service API",
+    "description": "Асинхронная массовая рассылка SMS/Email: идемпотентный bulk-приём, вебхук статусов провайдера и история получателя. Базовый адрес — переменная коллекции `base_url` (по умолчанию http://localhost:8000). Полная схема — Swagger UI на {{base_url}}/api/documentation.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000",
+      "type": "string"
+    },
+    {
+      "key": "recipient_uuid",
+      "value": "550e8400-e29b-41d4-a716-446655440000",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Bulk: запустить рассылку",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Accept", "value": "application/json" },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{$guid}}",
+            "description": "UUID, обязателен. Тот же ключ + то же тело → один и тот же ответ; тот же ключ + другое тело → 409."
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/notifications/bulk",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "notifications", "bulk"]
+        },
+        "body": {
+          "mode": "raw",
+          "options": { "raw": { "language": "json" } },
+          "raw": "{\n  \"channel\": \"sms\",\n  \"priority\": \"transactional\",\n  \"message\": \"Ваш код: 1234\",\n  \"recipient_ids\": [\n    \"550e8400-e29b-41d4-a716-446655440000\",\n    \"550e8400-e29b-41d4-a716-446655440001\"\n  ]\n}"
+        },
+        "description": "Принимает рассылку, отвечает 202 { batch_id, accepted_count }. channel: sms|email, priority: transactional|marketing, recipient_ids: до 10000 UUID."
+      },
+      "response": [
+        {
+          "name": "202 Accepted",
+          "originalRequest": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{$guid}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/notifications/bulk",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "notifications", "bulk"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"channel\": \"sms\",\n  \"priority\": \"transactional\",\n  \"message\": \"Ваш код: 1234\",\n  \"recipient_ids\": [\"550e8400-e29b-41d4-a716-446655440000\"]\n}"
+            }
+          },
+          "status": "Accepted",
+          "code": 202,
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "body": "{\n  \"batch_id\": \"0190f7d2-1f2a-7c3e-9a4b-1c2d3e4f5a6b\",\n  \"accepted_count\": 2\n}"
+        }
+      ]
+    },
+    {
+      "name": "Webhook: статус доставки от провайдера",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Accept", "value": "application/json" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/providers/webhook",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "providers", "webhook"]
+        },
+        "body": {
+          "mode": "raw",
+          "options": { "raw": { "language": "json" } },
+          "raw": "{\n  \"external_id\": \"sms_a1b2c3d4\",\n  \"status\": \"delivered\",\n  \"occurred_at\": \"2026-06-15T12:00:00Z\"\n}"
+        },
+        "description": "Идемпотентный вебхук: sent → delivered | failed. Неизвестный external_id / неподходящий статус → 200 no-op."
+      },
+      "response": [
+        {
+          "name": "200 OK",
+          "originalRequest": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": {
+              "raw": "{{base_url}}/api/v1/providers/webhook",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "providers", "webhook"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"external_id\": \"sms_a1b2c3d4\",\n  \"status\": \"delivered\"\n}"
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "body": "{\n  \"status\": \"ok\"\n}"
+        }
+      ]
+    },
+    {
+      "name": "История уведомлений получателя",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": {
+          "raw": "{{base_url}}/api/v1/recipients/{{recipient_uuid}}/notifications?status=sent&limit=50",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "recipients", "{{recipient_uuid}}", "notifications"],
+          "query": [
+            { "key": "status", "value": "sent", "description": "queued|sent|delivered|failed (опционально)" },
+            { "key": "limit", "value": "50", "description": "1..100, по умолчанию 50" },
+            { "key": "cursor", "value": "", "description": "UUID для следующей страницы (keyset)", "disabled": true }
+          ]
+        },
+        "description": "Курсорная (keyset) пагинация. Ответ: { items: [...], next_cursor }."
+      },
+      "response": [
+        {
+          "name": "200 OK",
+          "originalRequest": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/recipients/{{recipient_uuid}}/notifications?limit=50",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "recipients", "{{recipient_uuid}}", "notifications"],
+              "query": [{ "key": "limit", "value": "50" }]
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "body": "{\n  \"items\": [\n    {\n      \"uuid\": \"0190f7d2-1f2a-7c3e-9a4b-1c2d3e4f5a6b\",\n      \"recipient_uuid\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"channel\": \"sms\",\n      \"priority\": \"transactional\",\n      \"status\": \"sent\",\n      \"external_id\": \"sms_a1b2c3d4\",\n      \"attempts\": 0,\n      \"created_at\": \"2026-06-15T12:00:00+00:00\",\n      \"timeline\": [\n        { \"from\": null, \"to\": \"queued\", \"metadata\": null, \"occurred_at\": \"2026-06-15T12:00:00+00:00\" },\n        { \"from\": \"queued\", \"to\": \"sent\", \"metadata\": { \"external_id\": \"sms_a1b2c3d4\" }, \"occurred_at\": \"2026-06-15T12:00:01+00:00\" }\n      ]\n    }\n  ],\n  \"next_cursor\": null\n}"
+        }
+      ]
+    }
+  ]
+}

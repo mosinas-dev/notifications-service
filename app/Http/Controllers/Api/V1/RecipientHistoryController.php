@@ -23,7 +23,11 @@ final class RecipientHistoryController
             new OA\Parameter(name: 'cursor', in: 'query', required: false, schema: new OA\Schema(type: 'string', format: 'uuid')),
         ],
         responses: [
-            new OA\Response(response: 200, description: 'OK'),
+            new OA\Response(
+                response: 200,
+                description: 'OK',
+                content: new OA\JsonContent(ref: '#/components/schemas/RecipientHistoryResponse'),
+            ),
             new OA\Response(response: 422, description: 'Validation error'),
         ],
     )]
