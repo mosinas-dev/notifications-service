@@ -1,6 +1,6 @@
 <?php
 
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Feature\FeatureTestCase;
 use Tests\TestCase;
 
 /*
@@ -14,9 +14,9 @@ use Tests\TestCase;
 |
 */
 
-pest()->extend(TestCase::class)
- // ->use(RefreshDatabase::class)
-    ->in('Feature', 'Unit/Application', 'Unit/Infrastructure');
+pest()->extend(FeatureTestCase::class)->in('Feature');
+
+pest()->extend(TestCase::class)->in('Unit/Application', 'Unit/Infrastructure');
 
 /*
 |--------------------------------------------------------------------------
