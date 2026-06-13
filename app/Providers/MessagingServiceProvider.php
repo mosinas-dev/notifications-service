@@ -8,6 +8,7 @@ use App\Application\Consumer\ProcessNotification;
 use App\Domain\Messaging\MessagePublisher;
 use App\Domain\Notification\NotificationRepository;
 use App\Domain\Provider\ProviderRegistry;
+use App\Domain\Support\TransactionManager;
 use App\Infrastructure\Messaging\AmqpConnectionConfig;
 use App\Infrastructure\Messaging\AmqpConnectionFactory;
 use App\Infrastructure\Messaging\Consumers\MarketingConsumer;
@@ -50,12 +51,14 @@ final class MessagingServiceProvider extends ServiceProvider
             workExchange: (string) config('rabbitmq.exchanges.work'),
             retryExchange: (string) config('rabbitmq.exchanges.retry'),
             backoffLevels: count((array) config('rabbitmq.backoff_ms')),
+            confirmTimeout: (float) config('rabbitmq.publish_confirm_timeout'),
         ));
 
         $this->app->bind(ProcessNotification::class, fn (): ProcessNotification => new ProcessNotification(
             $this->app->make(NotificationRepository::class),
             $this->app->make(ProviderRegistry::class),
             $this->app->make(MessagePublisher::class),
+            $this->app->make(TransactionManager::class),
             maxAttempts: (int) config('rabbitmq.max_attempts'),
         ));
 
@@ -64,6 +67,7 @@ final class MessagingServiceProvider extends ServiceProvider
             $this->app->make(ProcessNotification::class),
             queue: (string) config('rabbitmq.queues.transactional'),
             prefetch: (int) config('rabbitmq.prefetch_transactional'),
+            deadExchange: (string) config('rabbitmq.exchanges.dead'),
         ));
 
         $this->app->bind(MarketingConsumer::class, fn (): MarketingConsumer => new MarketingConsumer(
@@ -71,6 +75,7 @@ final class MessagingServiceProvider extends ServiceProvider
             $this->app->make(ProcessNotification::class),
             queue: (string) config('rabbitmq.queues.marketing'),
             prefetch: (int) config('rabbitmq.prefetch_marketing'),
+            deadExchange: (string) config('rabbitmq.exchanges.dead'),
         ));
     }
 }

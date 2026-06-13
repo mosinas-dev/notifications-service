@@ -50,7 +50,9 @@ return [
         explode(',', (string) env('RABBITMQ_BACKOFF_MS', '1000,5000,30000,300000,1800000')),
     ))),
 
-    'max_attempts' => (int) env('RABBITMQ_MAX_ATTEMPTS', 5),
+    'max_attempts' => (int) env('RABBITMQ_MAX_ATTEMPTS', 6),
+
+    'publish_confirm_timeout' => (float) env('RABBITMQ_PUBLISH_CONFIRM_TIMEOUT', 5.0),
 
     /**
      * Consumer

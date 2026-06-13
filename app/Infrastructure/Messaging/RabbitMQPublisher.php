@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace App\Infrastructure\Messaging;
 
 use App\Domain\Messaging\MessagePublisher;
+use ErrorException;
 use PhpAmqpLib\Channel\AMQPChannel;
+use PhpAmqpLib\Exception\AMQPExceptionInterface;
 use PhpAmqpLib\Message\AMQPMessage;
+use Throwable;
 
 final class RabbitMQPublisher implements MessagePublisher
 {
@@ -17,6 +20,7 @@ final class RabbitMQPublisher implements MessagePublisher
         private readonly string $workExchange,
         private readonly string $retryExchange,
         private readonly int $backoffLevels,
+        private readonly float $confirmTimeout,
     ) {}
 
     /**
@@ -64,7 +68,46 @@ final class RabbitMQPublisher implements MessagePublisher
             ],
         );
 
-        $this->channel()->basic_publish($message, $exchange, $routingKey);
+        try {
+            $this->send($message, $exchange, $routingKey);
+        } catch (AMQPExceptionInterface | ErrorException) {
+            // На простаивающем relay соединение могло протухнуть (missed heartbeat /
+            // broken pipe): publisher между публикациями не обслуживает heartbeat.
+            // Пересоздаём соединение и повторяем ровно один раз (self-healing).
+            $this->reconnect();
+            $this->send($message, $exchange, $routingKey);
+        }
+    }
+
+    /**
+     * @param \PhpAmqpLib\Message\AMQPMessage $message
+     * @param string                          $exchange
+     * @param string                          $routingKey
+     *
+     * @return void
+     */
+    private function send(AMQPMessage $message, string $exchange, string $routingKey): void
+    {
+        $channel = $this->channel();
+        $channel->basic_publish($message, $exchange, $routingKey);
+
+        $channel->wait_for_pending_acks($this->confirmTimeout);
+    }
+
+    /**
+     * Сбросить протухшие канал и соединение, чтобы следующий channel() поднял свежие.
+     *
+     * @return void
+     */
+    private function reconnect(): void
+    {
+        $this->channel = null;
+
+        try {
+            $this->factory->close();
+        } catch (Throwable) {
+            // соединение и так мёртвое — игнорируем
+        }
     }
 
     /**
@@ -74,6 +117,7 @@ final class RabbitMQPublisher implements MessagePublisher
     {
         if (! $this->channel instanceof AMQPChannel || ! $this->channel->is_open()) {
             $this->channel = $this->factory->connection()->channel();
+            $this->channel->confirm_select(); // включаем publisher confirms на канале
         }
 
         return $this->channel;
