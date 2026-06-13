@@ -27,7 +27,7 @@ final class RedisIdempotencyStore implements IdempotencyStore
      */
     public function reserve(string $key, string $payloadHash): IdempotencyState
     {
-        $reserved = Redis::set($this->hashKey($key), $payloadHash, ['NX', 'EX' => self::TTL_SECONDS]);
+        $reserved = Redis::set($this->hashKey($key), $payloadHash, 'EX', self::TTL_SECONDS, 'NX');
 
         if ($reserved) {
             return IdempotencyState::Fresh;
@@ -52,9 +52,20 @@ final class RedisIdempotencyStore implements IdempotencyStore
         Redis::set(
             $this->resultKey($key),
             json_encode($result, JSON_THROW_ON_ERROR),
-            ['EX' => self::TTL_SECONDS],
+            'EX', self::TTL_SECONDS
         );
     }
+
+    /**
+     * @param string $key
+     *
+     * @return void
+     */
+    public function release(string $key): void
+    {
+        Redis::del($this->hashKey($key), $this->resultKey($key));
+    }
+
 
     /**
      * @param string $key

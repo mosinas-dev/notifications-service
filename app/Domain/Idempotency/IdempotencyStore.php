@@ -25,6 +25,13 @@ interface IdempotencyStore
     /**
      * @param string $key
      *
+     * @return void
+     */
+    public function release(string $key): void;
+
+    /**
+     * @param string $key
+     *
      * @return array<string, mixed>|null
      */
     public function get(string $key): ?array;
